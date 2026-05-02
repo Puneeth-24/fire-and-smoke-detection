@@ -27,7 +27,7 @@ def clear_outputs_folder():
 # ----------------------------
 
 
-st.set_page_config(page_title="🔥 Fire Detection", layout="wide")
+st.set_page_config(page_title="Fire and Somke Detection", layout="wide")
 
 if "initialized" not in st.session_state:
     clear_outputs_folder()
