@@ -6,12 +6,32 @@ import torch
 from ultralytics import YOLO
 from datetime import datetime
 import os
+import shutil
 
+def clear_outputs_folder():
+    folder = "outputs"
+    
+    if os.path.exists(folder):
+        for filename in os.listdir(folder):
+            file_path = os.path.join(folder, filename)
+            
+            try:
+                if os.path.isfile(file_path):
+                    os.unlink(file_path)  # delete file
+                elif os.path.isdir(file_path):
+                    shutil.rmtree(file_path)  # delete folder
+            except Exception as e:
+                print(f"Error deleting {file_path}: {e}")
 # ----------------------------
 # CONFIG
 # ----------------------------
+
+
 st.set_page_config(page_title="🔥 Fire Detection", layout="wide")
 
+if "initialized" not in st.session_state:
+    clear_outputs_folder()
+    st.session_state.initialized = True
 MODEL_PATH = "models/best.pt"
 device = "cuda" if torch.cuda.is_available() else "cpu"
 
@@ -52,7 +72,7 @@ info_placeholder = col2.empty()
 snapshot_section = st.container()
 
 # ----------------------------
-# PROCESS FRAME
+# PROCESS FRAME (UPDATED)
 # ----------------------------
 def process_frame(frame):
     results = model(frame, device=device)
@@ -61,6 +81,8 @@ def process_frame(frame):
     label_text = "SAFE"
     conf_val = 0
 
+    detections = []  # store all detections
+
     for r in results:
         for box in r.boxes:
             cls = int(box.cls[0])
@@ -68,19 +90,28 @@ def process_frame(frame):
             conf = float(box.conf[0])
 
             if conf > 0.6:
+                detections.append({
+                    "label": label,
+                    "conf": conf
+                })
+
                 label_text = label
                 conf_val = conf
 
                 if label.lower() == "fire":
                     detected = True
 
-                    # Save snapshot
-                    filename = datetime.now().strftime("%H%M%S.jpg")
-                    path = os.path.join("outputs", filename)
-                    os.makedirs("outputs", exist_ok=True)
-                    cv2.imwrite(path, frame)
+    # Save snapshot ONLY if something detected
+    if detections:
+        filename = datetime.now().strftime("%H%M%S.jpg")
+        path = os.path.join("outputs", filename)
+        os.makedirs("outputs", exist_ok=True)
+        cv2.imwrite(path, frame)
 
-                    st.session_state.snapshots.append(path)
+        st.session_state.snapshots.append({
+            "path": path,
+            "detections": detections
+        })
 
     st.session_state.alert = detected
     return results[0].plot(), label_text, conf_val
@@ -178,5 +209,18 @@ st.markdown("## 📸 Captured Snapshots")
 
 cols = st.columns(5)
 
-for i, path in enumerate(st.session_state.snapshots[-5:]):
-    cols[i].image(path, use_container_width=True)
+recent_snapshots = st.session_state.snapshots[-5:]
+
+for i, snap in enumerate(recent_snapshots):
+    with cols[i]:
+        st.image(snap["path"], use_container_width=True)
+
+        # Build label text
+        info_text = ""
+        for d in snap["detections"]:
+            if d["label"].lower() == "fire":
+                st.markdown(f"🔥 **Fire ({d['conf']:.2f})**")
+            else:
+                st.markdown(f"🌫️ Smoke ({d['conf']:.2f})")
+
+        st.caption(info_text)
